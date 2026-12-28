@@ -457,6 +457,13 @@ export const ProfileScreen: React.FC = () => {
             <Text style={[styles.settingText, { color: colors.textSecondary }]}>Terms of Service</Text>
             <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('AboutPulse')}
+            style={[styles.settingRow, { borderBottomColor: colors.divider }]}
+          >
+            <Text style={[styles.settingText, { color: colors.textSecondary }]}>About PULSE</Text>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
 
           {/* Account Actions */}
           <View style={styles.accountActions}>

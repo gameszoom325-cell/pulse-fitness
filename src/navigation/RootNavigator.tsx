@@ -2,8 +2,10 @@ import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { PulseLogo } from '../components/PulseLogo';
 import { useAuth } from '../context/AuthContext';
 import { AuthScreen } from '../screens/auth/AuthScreen';
+import { AboutPulseScreen } from '../screens/profile/AboutPulseScreen';
 import { CameraCalibrationScreen } from '../screens/camera/CameraCalibrationScreen';
 import { ExerciseSelectionScreen } from '../screens/camera/ExerciseSelectionScreen';
 import { LiveCameraWorkoutScreen } from '../screens/camera/LiveCameraWorkoutScreen';
@@ -42,8 +44,9 @@ export const RootNavigator: React.FC = () => {
 
   if (loading) {
     return (
-      <View style={[styles.loader, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.accent} />
+      <View style={[styles.loader, { backgroundColor: '#07080D' }]}>
+        <PulseLogo size={112} showWordmark showTagline style={{ flexDirection: 'column', gap: 12 }} />
+        <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 24 }} />
       </View>
     );
   }
@@ -111,6 +114,7 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen name="LiveCoopWorkout" component={LiveCoopWorkoutScreen} options={{ gestureEnabled: false }} />
         <Stack.Screen name="CoopResults" component={CoopResultsScreen} options={{ gestureEnabled: false }} />
         <Stack.Screen name="CoopHistory" component={CoopHistoryScreen} />
+        <Stack.Screen name="AboutPulse" component={AboutPulseScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -145,6 +145,24 @@ export const WorkoutsScreen: React.FC = () => {
 
           {section === 'routines' ? (
             <View>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('LiveCameraWorkout')}
+                style={[styles.aiBanner, { backgroundColor: colors.accentSoft }]}
+              >
+                <View style={[styles.aiIcon, { backgroundColor: colors.accent }]}>
+                  <Ionicons name="videocam" size={20} color={colors.accentText} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>
+                    LIVE AI TRACKING
+                  </Text>
+                  <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>
+                    7 exercises · Camera form preview & pose rep engine
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.accent} />
+              </TouchableOpacity>
+
               <Button
                 title="Start Empty Live Workout"
                 onPress={() => navigation.navigate('LiveWorkout', { name: 'Quick Workout' })}
@@ -415,6 +433,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.md,
+  },
+  aiBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    marginBottom: SPACING.md,
+  },
+  aiIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   addPill: {
     flexDirection: 'row',

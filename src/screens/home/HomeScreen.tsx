@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppBackground } from '../../components/AppBackground';
 import { MetricBadge } from '../../components/MetricBadge';
 import { ProgressRing } from '../../components/ProgressRing';
+import { PulseLogo } from '../../components/PulseLogo';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
@@ -80,17 +81,20 @@ export const HomeScreen: React.FC = () => {
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           {/* Header */}
           <View style={styles.header}>
-            <View>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted }]}>
-                {new Date().toLocaleDateString(undefined, {
-                  weekday: 'long',
-                  month: 'short',
-                  day: 'numeric',
-                })}
-              </Text>
-              <Text style={[TYPOGRAPHY.title, { color: colors.text, marginTop: 2 }]}>
-                {greeting}, {user?.displayName || 'Athlete'}
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <PulseLogo size={38} />
+              <View>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textMuted }]}>
+                  {new Date().toLocaleDateString(undefined, {
+                    weekday: 'long',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                </Text>
+                <Text style={[TYPOGRAPHY.subtitle, { color: colors.text, marginTop: 1 }]}>
+                  {greeting}, {user?.displayName || 'Athlete'}
+                </Text>
+              </View>
             </View>
             <TouchableOpacity
               onPress={() => syncNow()}

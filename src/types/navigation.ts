@@ -52,4 +52,5 @@ export type RootStackParamList = {
   LiveCoopWorkout: undefined;
   CoopResults: { result: import('./phase4').CoopSessionResult };
   CoopHistory: undefined;
+  AboutPulse: undefined;
 };

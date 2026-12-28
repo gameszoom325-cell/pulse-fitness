@@ -30,7 +30,7 @@ export function buildFitnessExportJson(params: {
 }): string {
   const bundle: FitnessExportBundle = {
     exportedAt: new Date().toISOString(),
-    appVersion: '1.0.2',
+    appVersion: '1.0.3',
     profile: params.profile
       ? {
           displayName: params.profile.displayName,

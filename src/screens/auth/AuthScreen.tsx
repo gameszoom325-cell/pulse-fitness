@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppBackground } from '../../components/AppBackground';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
+import { PulseLogo } from '../../components/PulseLogo';
 import { useAuth } from '../../context/AuthContext';
 import { SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeContext';
@@ -65,10 +66,7 @@ export const AuthScreen: React.FC = () => {
             keyboardShouldPersistTaps="handled"
           >
             <View style={styles.brand}>
-              <View style={[styles.pulseDot, { backgroundColor: colors.accentSoft }]}>
-                <Ionicons name="pulse" size={30} color={colors.accent} />
-              </View>
-              <Text style={[TYPOGRAPHY.hero, { color: colors.text }]}>PULSE</Text>
+              <PulseLogo size={88} showWordmark showTagline />
               <Text style={[styles.tagline, { color: colors.textSecondary }]}>
                 Private, minimalist fitness & activity tracking.
               </Text>
