@@ -228,6 +228,16 @@ export const HomeScreen: React.FC = () => {
               </Text>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => stackNav.navigate('LiveCameraWorkout')}
+              style={[styles.linkRow, { borderBottomColor: colors.divider }]}
+            >
+              <Ionicons name="videocam-outline" size={20} color={colors.accent} />
+              <Text style={[styles.linkText, { color: colors.text }]}>
+                Live Camera Workout · Pose & Co-op
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
           </View>
 
           {/* Recent Activity */}

@@ -3,7 +3,7 @@
     "name": "PULSE",
     "slug": "pulse",
     "scheme": "pulse",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,6 +15,7 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "PULSE uses background location so GPS activity tracking continues reliably when your screen is locked.",
         "NSMotionUsageDescription": "PULSE uses motion sensors to count your steps and measure active movement.",
         "NSPhotoLibraryUsageDescription": "PULSE needs access to your photos so you can set a profile picture or custom background image.",
+        "NSCameraUsageDescription": "PULSE uses your camera only during Live Camera Workouts to preview your form and support on-device pose tracking. No footage is uploaded.",
         "NSHealthShareUsageDescription": "PULSE reads steps, distance, workouts, and active energy from Apple Health to keep your progress accurate.",
         "NSHealthUpdateUsageDescription": "PULSE writes completed workouts and active energy to Apple Health when you enable sync.",
         "UIBackgroundModes": [
@@ -28,7 +29,7 @@
     },
     "android": {
       "package": "app.pulse.fitness",
-      "versionCode": 1,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0B0F14",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -36,6 +37,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
+        "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
@@ -82,7 +84,14 @@
           "color": "#10B981"
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow PULSE to access your camera for local on-device workout form preview and pose tracking. No footage is uploaded.",
+          "recordAudioAndroid": false
+        }
+      ]
     ]
   }
 }

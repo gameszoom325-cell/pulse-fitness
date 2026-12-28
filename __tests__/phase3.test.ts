@@ -72,7 +72,7 @@ describe('Fitness history data export', () => {
         personalRecords: [],
       })
     );
-    expect(json.appVersion).toBe('1.0.0');
+    expect(json.appVersion).toBe('1.0.2');
     expect(json.workouts).toHaveLength(1);
 
     const csv = buildWorkoutsCsv([session], []);

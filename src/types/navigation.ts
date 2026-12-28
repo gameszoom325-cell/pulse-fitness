@@ -38,4 +38,18 @@ export type RootStackParamList = {
   Customization: undefined;
   Safety: undefined;
   Legal: { doc: 'privacy' | 'terms' };
+  LiveCameraWorkout: undefined;
+  ExerciseSelection: undefined;
+  CameraCalibration: { exerciseId: import('./phase4').CameraExerciseId };
+  LivePoseTracking: {
+    exerciseId: import('./phase4').CameraExerciseId;
+    facing: 'front' | 'back';
+    useCamera: boolean;
+  };
+  CoopLobby: undefined;
+  CreateRoom: undefined;
+  JoinRoom: undefined;
+  LiveCoopWorkout: undefined;
+  CoopResults: { result: import('./phase4').CoopSessionResult };
+  CoopHistory: undefined;
 };

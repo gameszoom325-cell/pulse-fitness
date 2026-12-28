@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './src/context/AuthContext';
+import { CoopProvider } from './src/context/CoopContext';
 import { DataProvider } from './src/context/DataContext';
 import { SocialGamificationProvider } from './src/context/SocialGamificationContext';
 import { RootNavigator } from './src/navigation/RootNavigator';
@@ -24,7 +25,9 @@ export default function App() {
         <AuthProvider>
           <DataProvider>
             <SocialGamificationProvider>
-              <AppContent />
+              <CoopProvider>
+                <AppContent />
+              </CoopProvider>
             </SocialGamificationProvider>
           </DataProvider>
         </AuthProvider>

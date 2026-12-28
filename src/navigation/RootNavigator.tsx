@@ -4,6 +4,16 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { AuthScreen } from '../screens/auth/AuthScreen';
+import { CameraCalibrationScreen } from '../screens/camera/CameraCalibrationScreen';
+import { ExerciseSelectionScreen } from '../screens/camera/ExerciseSelectionScreen';
+import { LiveCameraWorkoutScreen } from '../screens/camera/LiveCameraWorkoutScreen';
+import { LivePoseTrackingScreen } from '../screens/camera/LivePoseTrackingScreen';
+import { CoopHistoryScreen } from '../screens/coop/CoopHistoryScreen';
+import { CoopLobbyScreen } from '../screens/coop/CoopLobbyScreen';
+import { CoopResultsScreen } from '../screens/coop/CoopResultsScreen';
+import { CreateRoomScreen } from '../screens/coop/CreateRoomScreen';
+import { JoinRoomScreen } from '../screens/coop/JoinRoomScreen';
+import { LiveCoopWorkoutScreen } from '../screens/coop/LiveCoopWorkoutScreen';
 import { CustomizationScreen } from '../screens/profile/CustomizationScreen';
 import { LegalScreen } from '../screens/profile/LegalScreen';
 import { RemindersScreen } from '../screens/profile/RemindersScreen';
@@ -91,6 +101,16 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen name="Customization" component={CustomizationScreen} />
         <Stack.Screen name="Safety" component={SafetyScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
+        <Stack.Screen name="LiveCameraWorkout" component={LiveCameraWorkoutScreen} />
+        <Stack.Screen name="ExerciseSelection" component={ExerciseSelectionScreen} />
+        <Stack.Screen name="CameraCalibration" component={CameraCalibrationScreen} />
+        <Stack.Screen name="LivePoseTracking" component={LivePoseTrackingScreen} options={{ gestureEnabled: false }} />
+        <Stack.Screen name="CoopLobby" component={CoopLobbyScreen} />
+        <Stack.Screen name="CreateRoom" component={CreateRoomScreen} />
+        <Stack.Screen name="JoinRoom" component={JoinRoomScreen} />
+        <Stack.Screen name="LiveCoopWorkout" component={LiveCoopWorkoutScreen} options={{ gestureEnabled: false }} />
+        <Stack.Screen name="CoopResults" component={CoopResultsScreen} options={{ gestureEnabled: false }} />
+        <Stack.Screen name="CoopHistory" component={CoopHistoryScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

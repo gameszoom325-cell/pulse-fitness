@@ -1,12 +1,12 @@
-name: Build Android APK
+name: Build Android APK & AAB
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'GitHub release tag to upload the APK asset to'
+        description: 'GitHub release tag to upload APK/AAB assets to'
         required: false
-        default: 'v1.0.0'
+        default: 'v1.0.2'
   push:
     tags:
       - 'v*'
@@ -15,9 +15,9 @@ permissions:
   contents: write
 
 jobs:
-  build-android-apk:
+  build-android-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -49,35 +49,40 @@ jobs:
       - name: Prebuild Android native project
         run: npx expo prebuild --platform android --no-install --clean
 
-      - name: Build installable Android release APK
+      - name: Build Android release APK and AAB
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Locate and verify APK
-        id: apk
+      - name: Locate and verify APK & AAB
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name || 'v1.0.2' }}
         run: |
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
           test -f "$APK_PATH"
-          cp "$APK_PATH" pulse-v1.0.0-android.apk
-          ls -lh pulse-v1.0.0-android.apk
+          test -f "$AAB_PATH"
+
+          cp "$APK_PATH" "pulse-${TAG}-android.apk"
+          cp "$AAB_PATH" "pulse-${TAG}-android.aab"
+          ls -lh "pulse-${TAG}-android.apk" "pulse-${TAG}-android.aab"
 
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/aapt2" dump badging pulse-v1.0.0-android.apk | head -n 25
-          "$BUILD_TOOLS/apksigner" verify --verbose pulse-v1.0.0-android.apk
+          "$BUILD_TOOLS/aapt2" dump badging "pulse-${TAG}-android.apk" | head -n 25
+          "$BUILD_TOOLS/apksigner" verify --verbose "pulse-${TAG}-android.apk"
 
-          echo "apk_path=pulse-v1.0.0-android.apk" >> "$GITHUB_OUTPUT"
+          sha256sum "pulse-${TAG}-android.apk" "pulse-${TAG}-android.aab"
 
-      - name: Upload APK as workflow artifact
+      - name: Upload APK and AAB as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pulse-v1.0.0-android-apk
-          path: pulse-v1.0.0-android.apk
+          name: pulse-android-release
+          path: pulse-*-android.*
           retention-days: 30
 
-      - name: Attach APK to GitHub Release
+      - name: Attach APK and AAB to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag || github.ref_name || 'v1.0.0' }}
+          TAG: ${{ inputs.release_tag || github.ref_name || 'v1.0.2' }}
         run: |
-          gh release upload "$TAG" pulse-v1.0.0-android.apk --clobber
+          gh release upload "$TAG" "pulse-${TAG}-android.apk" "pulse-${TAG}-android.aab" --clobber
           gh release view "$TAG" --json assets

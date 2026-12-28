@@ -1,4 +1,4 @@
-# PULSE – Ultimate Fitness & Activity Tracking Application (`v1.0.0`)
+# PULSE – Ultimate Fitness & Activity Tracking Application (`v1.0.2`)
 
 A minimalist, privacy-first, open-source fitness application built with **React Native**, **Expo (SDK 58)**, **TypeScript**, and **Supabase**.
 
@@ -7,8 +7,9 @@ A minimalist, privacy-first, open-source fitness application built with **React 
 - **Phase 1 — Core Foundation**: Email/password auth, encrypted token storage (`expo-secure-store`), profile & unit settings, live foreground/background GPS tracking, pedometer sync, `Measured` vs `Estimated` badges, searchable exercise library (all 15 muscle groups / 7 categories), custom exercises & routines, Live Workout Mode (rest timer, voice cues, haptics, PRs), animated progress rings, daily/weekly/monthly charts, reminders, offline-first sync queue, Health Connect & HealthKit adapters.
 - **Phase 2 — Social & Gamification**: Friends & rest-day friendly buddy streaks, private squad groups (hard 12-member cap via DB trigger), global/country/friends leaderboards with anti-cheat checks, verified XP/levels/badges/missions, evolving SVG avatar, positive virtual pet, coarse-grid territory capture, *Zombie Escape* story mode, free deterministic daily mystery rewards, `Bronze`–`Diamond` weekly leagues, and shareable Monthly Wrapped.
 - **Phase 3 — Customization, Security & Launch**: Full Customization Center (light/dark/system, surface themes, accent & ring colors, floating/classic/minimal tab bar, button styles, typography scale, low-end animation modes), per-screen private gallery backgrounds (blur, brightness, positioning, readability scrim), dashboard widget reordering & visibility, JSON/CSV data export, user blocking & reporting, built-in Privacy Policy & Terms of Service, and performance indexes.
+- **Phase 4 — Live AI Camera Tracking & Co-op Mode**: Live front/rear camera workout preview (`expo-camera`), pluggable on-device pose detector adapter, SVG skeleton overlay, **7 exercise-specific biomechanical rep engines** (`squats`, `push-ups`, `lunges`, `jumping jacks`, `bicep curls`, `shoulder presses`, `planks`) with incomplete-rep & debounce detection, calibration checklist, and real-time Co-op multiplayer workout rooms (up to **6 participants**, room codes, synchronized timer, team rep goals, reactions, encouragement presets, and private local camera indicator — video is never streamed).
 
-See [docs/FEATURES.md](docs/FEATURES.md) and [docs/API.md](docs/API.md) for full details.
+See [docs/FEATURES.md](docs/FEATURES.md), [docs/API.md](docs/API.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ## Quick Start
 
@@ -22,6 +23,7 @@ Apply the database SQL files in order via the Supabase SQL Editor:
 1. `supabase/schema.sql`
 2. `supabase/migrations/002_phase2_social_gamification.sql`
 3. `supabase/migrations/003_phase3_safety_security.sql`
+4. `supabase/migrations/004_phase4_camera_coop.sql`
 
 > **Offline-first fallback**: Without `.env` keys, PULSE runs cleanly in local on-device mode (SHA-256 hashed credentials, zero fake demo stats or fake competitors).
 
