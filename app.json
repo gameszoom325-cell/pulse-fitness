@@ -1,25 +1,87 @@
 {
   "expo": {
-    "name": "pulse",
+    "name": "PULSE",
     "slug": "pulse",
+    "scheme": "pulse",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.pulse.fitness",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "PULSE uses your location to track walks and runs, calculate distance, pace, and draw your route.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "PULSE uses background location so GPS activity tracking continues reliably when your screen is locked.",
+        "NSMotionUsageDescription": "PULSE uses motion sensors to count your steps and measure active movement.",
+        "NSPhotoLibraryUsageDescription": "PULSE needs access to your photos so you can set a profile picture or custom background image.",
+        "NSHealthShareUsageDescription": "PULSE reads steps, distance, workouts, and active energy from Apple Health to keep your progress accurate.",
+        "NSHealthUpdateUsageDescription": "PULSE writes completed workouts and active energy to Apple Health when you enable sync.",
+        "UIBackgroundModes": [
+          "location"
+        ]
+      },
+      "entitlements": {
+        "com.apple.developer.healthkit": true,
+        "com.apple.developer.healthkit.access": []
+      }
     },
     "android": {
+      "package": "app.pulse.fitness",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0B0F14",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "ACTIVITY_RECOGNITION",
+        "VIBRATE",
+        "RECEIVE_BOOT_COMPLETED",
+        "POST_NOTIFICATIONS",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.WRITE_STEPS",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.WRITE_DISTANCE",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.WRITE_EXERCISE",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+        "android.permission.health.WRITE_ACTIVE_CALORIES_BURNED"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow PULSE to track your walks and runs even when the screen is locked.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow PULSE to access your gallery for profile pictures and custom app backgrounds."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#10B981"
+        }
+      ],
+      "expo-audio"
+    ]
   }
 }
