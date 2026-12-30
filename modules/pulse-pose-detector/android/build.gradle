@@ -1,0 +1,64 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.pulse.fitness'
+version = '1.0.3'
+
+android {
+  namespace "expo.modules.pulsepose"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.3"
+    minSdkVersion 24
+    consumerProguardFiles "consumer-rules.pro"
+  }
+  aaptOptions {
+    noCompress "task"
+  }
+}
+
+// Match expo-camera: CameraX 1.6.0 requires real listenablefuture:1.0
+configurations.configureEach {
+  resolutionStrategy.force "com.google.guava:listenablefuture:1.0"
+}
+
+// Bundle Google's official MediaPipe Pose Landmarker Lite model into assets at build time
+// so real on-device pose estimation works 100% offline with zero cloud uploads.
+def modelDir = file("src/main/assets")
+def modelFile = new File(modelDir, "pose_landmarker_lite.task")
+def modelUrl = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+
+tasks.register("downloadPoseLandmarkerModel") {
+  outputs.file(modelFile)
+  onlyIf { !modelFile.exists() || modelFile.length() < 1000000 }
+  doLast {
+    modelDir.mkdirs()
+    println("Downloading MediaPipe pose_landmarker_lite.task to ${modelFile}...")
+    new URL(modelUrl).withInputStream { input ->
+      modelFile.withOutputStream { output ->
+        output << input
+      }
+    }
+    println("Downloaded pose_landmarker_lite.task (${modelFile.length()} bytes)")
+  }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+  dependsOn("downloadPoseLandmarkerModel")
+}
+
+dependencies {
+  def camerax_version = "1.6.0"
+
+  implementation "androidx.core:core-ktx:1.18.0"
+  implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
+  implementation "androidx.camera:camera-core:${camerax_version}"
+  implementation "androidx.camera:camera-camera2:${camerax_version}"
+  implementation "androidx.camera:camera-lifecycle:${camerax_version}"
+  implementation "androidx.camera:camera-view:${camerax_version}"
+
+  // Official Google MediaPipe Tasks Vision (on-device Pose Landmarker)
+  implementation "com.google.mediapipe:tasks-vision:0.10.20"
+}

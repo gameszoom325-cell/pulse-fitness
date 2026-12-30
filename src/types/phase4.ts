@@ -5,6 +5,7 @@ export type CameraExerciseId =
   | 'jumping_jacks'
   | 'bicep_curls'
   | 'shoulder_presses'
+  | 'sit_ups'
   | 'planks';
 
 export type LandmarkName =
@@ -40,20 +41,36 @@ export interface CameraExerciseSpec {
   targetType: 'reps' | 'hold_sec';
   defaultTarget: number;
   primaryMuscles: string;
+  recommendedCamera: 'front' | 'back';
+  recommendedAngle: 'front' | 'side' | '45deg';
   cameraPositionHint: string;
   cueStart: string;
   cueGoodForm: string;
 }
 
-export type RepStage = 'ready' | 'down' | 'up' | 'holding' | 'rest';
+export type RepStage = 'ready' | 'descending' | 'bottom' | 'ascending' | 'holding' | 'rest';
+
+export type TrackingStatus = 'tracking' | 'body_not_detected' | 'reposition_camera';
+
+export interface CalibrationProfile {
+  /** Additive degree offset to adapt angle thresholds to user mobility / body proportions */
+  angleOffsetDeg: number;
+  /** Minimum average pose confidence required before reps can increment */
+  minConfidence: number;
+  /** Calibrated shoulder-to-ankle height span in normalized coordinates */
+  baselineSpanY: number | null;
+}
 
 export interface ExerciseTrackerState {
   exerciseId: CameraExerciseId;
   stage: RepStage;
+  trackingStatus: TrackingStatus;
+  avgConfidence: number;
   repCount: number;
   incompleteRepCount: number;
   holdDurationSec: number;
   lastTimestampMs: number | null;
+  lastRepTimestampMs: number | null;
   peakMetric: number;
   minMetric: number;
   formFeedback: string;
@@ -61,6 +78,7 @@ export interface ExerciseTrackerState {
   recentRepDurationsMs: number[];
   repCompletedThisFrame: boolean;
   incompleteDetectedThisFrame: boolean;
+  smoothedFrame: PoseFrame | null;
 }
 
 export interface CalibrationStatus {

@@ -20,7 +20,7 @@ export const CameraCalibrationScreen: React.FC = () => {
     CAMERA_EXERCISES.find((e) => e.id === route.params.exerciseId) ?? CAMERA_EXERCISES[0];
 
   const [permission, requestPermission] = useCameraPermissions();
-  const [facing, setFacing] = useState<CameraType>('front');
+  const [facing, setFacing] = useState<CameraType>(exercise.recommendedCamera);
 
   return (
     <AppBackground screen="workout">

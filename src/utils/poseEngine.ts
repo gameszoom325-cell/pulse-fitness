@@ -1,32 +1,74 @@
 import { REQUIRED_LANDMARKS } from '../data/cameraExercises';
 import type {
+  CalibrationProfile,
   CalibrationStatus,
   CameraExerciseId,
   ExerciseTrackerState,
   LandmarkName,
   PoseFrame,
   PoseLandmark,
+  TrackingStatus,
 } from '../types/phase4';
 
-const MIN_CONFIDENCE = 0.45;
-const MIN_REP_INTERVAL_MS = 450;
+const DEFAULT_MIN_CONFIDENCE = 0.5;
+const MIN_REP_COOLDOWN_MS = 550;
+const EMA_ALPHA = 0.42;
+
+export const DEFAULT_CALIBRATION: CalibrationProfile = {
+  angleOffsetDeg: 0,
+  minConfidence: DEFAULT_MIN_CONFIDENCE,
+  baselineSpanY: null,
+};
 
 export function createTrackerState(exerciseId: CameraExerciseId): ExerciseTrackerState {
   return {
     exerciseId,
-    stage: exerciseId === 'planks' ? 'ready' : 'up',
+    stage: 'ready',
+    trackingStatus: 'body_not_detected',
+    avgConfidence: 0,
     repCount: 0,
     incompleteRepCount: 0,
     holdDurationSec: 0,
     lastTimestampMs: null,
+    lastRepTimestampMs: null,
     peakMetric: 0,
     minMetric: 180,
-    formFeedback: 'Position yourself in frame to begin.',
+    formFeedback: 'Position your full body in the camera frame to begin.',
     consistencyScore: 100,
     recentRepDurationsMs: [],
     repCompletedThisFrame: false,
     incompleteDetectedThisFrame: false,
+    smoothedFrame: null,
   };
+}
+
+/**
+ * Exponential Moving Average (EMA) low-pass smoother for stable skeleton rendering
+ * and jitter-free joint angle math on real Android camera streams.
+ */
+export function smoothPoseFrame(
+  prev: PoseFrame | null,
+  next: PoseFrame,
+  alpha: number = EMA_ALPHA
+): PoseFrame {
+  if (!prev) return { ...next };
+  const smoothed: PoseFrame = {};
+  for (const name of REQUIRED_LANDMARKS) {
+    const curr = next[name];
+    if (!curr) continue;
+    const old = prev[name];
+    if (!old || old.confidence < 0.25) {
+      smoothed[name] = curr;
+    } else {
+      smoothed[name] = {
+        name,
+        x: old.x + alpha * (curr.x - old.x),
+        y: old.y + alpha * (curr.y - old.y),
+        confidence: old.confidence + 0.5 * (curr.confidence - old.confidence),
+      };
+    }
+  }
+  return smoothed;
 }
 
 /**
@@ -40,23 +82,34 @@ export function calculateAngle(a: PoseLandmark, b: PoseLandmark, c: PoseLandmark
   return deg;
 }
 
-function getLm(frame: PoseFrame, name: LandmarkName): PoseLandmark | null {
+function getLm(
+  frame: PoseFrame,
+  name: LandmarkName,
+  minConf: number = DEFAULT_MIN_CONFIDENCE
+): PoseLandmark | null {
   const lm = frame[name];
-  if (!lm || lm.confidence < MIN_CONFIDENCE) return null;
+  if (!lm || lm.confidence < minConf) return null;
   return lm;
+}
+
+function computeAvgConfidence(frame: PoseFrame): number {
+  const vals = Object.values(frame).filter((lm): lm is PoseLandmark => Boolean(lm));
+  if (vals.length === 0) return 0;
+  return vals.reduce((s, lm) => s + lm.confidence, 0) / vals.length;
 }
 
 function averageAngle(
   frame: PoseFrame,
   left: [LandmarkName, LandmarkName, LandmarkName],
-  right: [LandmarkName, LandmarkName, LandmarkName]
+  right: [LandmarkName, LandmarkName, LandmarkName],
+  minConf: number
 ): number | null {
-  const la = getLm(frame, left[0]);
-  const lb = getLm(frame, left[1]);
-  const lc = getLm(frame, left[2]);
-  const ra = getLm(frame, right[0]);
-  const rb = getLm(frame, right[1]);
-  const rc = getLm(frame, right[2]);
+  const la = getLm(frame, left[0], minConf);
+  const lb = getLm(frame, left[1], minConf);
+  const lc = getLm(frame, left[2], minConf);
+  const ra = getLm(frame, right[0], minConf);
+  const rb = getLm(frame, right[1], minConf);
+  const rc = getLm(frame, right[2], minConf);
 
   const vals: number[] = [];
   if (la && lb && lc) vals.push(calculateAngle(la, lb, lc));
@@ -80,11 +133,17 @@ function registerRep(
   timestampMs: number,
   feedback: string
 ): ExerciseTrackerState {
-  if (prev.lastTimestampMs !== null && timestampMs - prev.lastTimestampMs < MIN_REP_INTERVAL_MS) {
+  // Cooldown prevents duplicate counts from jitter or bounce at top of movement
+  if (
+    prev.lastRepTimestampMs !== null &&
+    timestampMs - prev.lastRepTimestampMs < MIN_REP_COOLDOWN_MS
+  ) {
     return { ...prev, repCompletedThisFrame: false, incompleteDetectedThisFrame: false };
   }
   const repDuration =
-    prev.lastTimestampMs !== null ? Math.max(300, timestampMs - prev.lastTimestampMs) : 0;
+    prev.lastRepTimestampMs !== null
+      ? Math.max(400, timestampMs - prev.lastRepTimestampMs)
+      : 0;
   const recent =
     repDuration > 0
       ? [...prev.recentRepDurationsMs.slice(-7), repDuration]
@@ -93,6 +152,7 @@ function registerRep(
   return {
     ...prev,
     repCount: prev.repCount + 1,
+    lastRepTimestampMs: timestampMs,
     lastTimestampMs: timestampMs,
     recentRepDurationsMs: recent,
     consistencyScore: updateConsistency(recent),
@@ -105,12 +165,65 @@ function registerRep(
 }
 
 /**
+ * Classifies tracking status for clear UI badge:
+ * Tracking / Body Not Detected / Reposition Camera
+ */
+export function evaluateTrackingStatus(
+  frame: PoseFrame,
+  exerciseId: CameraExerciseId,
+  minConf: number = DEFAULT_MIN_CONFIDENCE
+): { status: TrackingStatus; avgConfidence: number; hint?: string } {
+  const avgConfidence = computeAvgConfidence(frame);
+  if (Object.keys(frame).length === 0 || avgConfidence < 0.25) {
+    return {
+      status: 'body_not_detected',
+      avgConfidence,
+      hint: 'Body not detected — step into the camera frame.',
+    };
+  }
+
+  const requiredForExercise: Record<CameraExerciseId, LandmarkName[]> = {
+    squats: ['left_hip', 'left_knee', 'left_ankle', 'right_hip', 'right_knee', 'right_ankle'],
+    push_ups: ['left_shoulder', 'left_elbow', 'left_wrist'],
+    lunges: ['left_hip', 'left_knee', 'left_ankle'],
+    jumping_jacks: ['left_shoulder', 'right_shoulder', 'left_wrist', 'right_wrist', 'left_ankle', 'right_ankle'],
+    bicep_curls: ['left_shoulder', 'left_elbow', 'left_wrist'],
+    shoulder_presses: ['left_shoulder', 'left_elbow', 'left_wrist'],
+    sit_ups: ['left_shoulder', 'left_hip', 'left_knee'],
+    planks: ['left_shoulder', 'left_hip', 'left_ankle'],
+  };
+
+  const keys = requiredForExercise[exerciseId];
+  const visibleCount = keys.filter((k) => Boolean(getLm(frame, k, minConf))).length;
+
+  // Support right-side profile views for floor exercises (push_ups, sit_ups, planks)
+  let altVisibleCount = visibleCount;
+  if (exerciseId === 'push_ups' || exerciseId === 'sit_ups' || exerciseId === 'planks' || exerciseId === 'bicep_curls') {
+    const rightKeys = keys.map((k) => k.replace('left_', 'right_') as LandmarkName);
+    altVisibleCount = Math.max(
+      visibleCount,
+      rightKeys.filter((k) => Boolean(getLm(frame, k, minConf))).length
+    );
+  }
+
+  if (altVisibleCount < Math.min(3, keys.length) || avgConfidence < minConf) {
+    return {
+      status: 'reposition_camera',
+      avgConfidence,
+      hint: 'Reposition camera so your working joints stay fully visible.',
+    };
+  }
+
+  return { status: 'tracking', avgConfidence };
+}
+
+/**
  * Checks if required body joints are visible for accurate calibration.
  */
 export function evaluateCalibration(frame: PoseFrame): CalibrationStatus {
-  const missingLandmarks = REQUIRED_LANDMARKS.filter((name) => !getLm(frame, name));
-  const shoulders = [getLm(frame, 'left_shoulder'), getLm(frame, 'right_shoulder')].filter(Boolean);
-  const ankles = [getLm(frame, 'left_ankle'), getLm(frame, 'right_ankle')].filter(Boolean);
+  const missingLandmarks = REQUIRED_LANDMARKS.filter((name) => !getLm(frame, name, 0.45));
+  const shoulders = [getLm(frame, 'left_shoulder', 0.45), getLm(frame, 'right_shoulder', 0.45)].filter(Boolean);
+  const ankles = [getLm(frame, 'left_ankle', 0.45), getLm(frame, 'right_ankle', 0.45)].filter(Boolean);
 
   let distanceHint = 'Distance looks great.';
   if (shoulders.length > 0 && ankles.length > 0) {
@@ -133,203 +246,356 @@ export function evaluateCalibration(frame: PoseFrame): CalibrationStatus {
 }
 
 // ============================================================================
-// 7 EXERCISE-SPECIFIC DETECTION ENGINES
+// 8 EXERCISE-SPECIFIC STATE MACHINES (start -> descending -> bottom -> ascending -> complete)
 // ============================================================================
 
-function stepSquats(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
+function stepSquats(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
   const kneeAngle = averageAngle(
     frame,
     ['left_hip', 'left_knee', 'left_ankle'],
-    ['right_hip', 'right_knee', 'right_ankle']
+    ['right_hip', 'right_knee', 'right_ankle'],
+    cal.minConfidence
   );
   if (kneeAngle === null) {
-    return { ...prev, formFeedback: 'Keep hips, knees, and ankles visible.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Keep hips, knees, and ankles visible.' };
   }
+  const bottomThreshold = 105 + cal.angleOffsetDeg;
+  const startThreshold = 160;
+  const descendThreshold = 138;
   const minMetric = Math.min(prev.minMetric, kneeAngle);
-  if (prev.stage === 'up' && kneeAngle < 135) {
-    return { ...prev, stage: 'down', minMetric, formFeedback: 'Lower hips toward parallel.' };
+
+  if (prev.stage === 'ready' && kneeAngle < descendThreshold) {
+    return { ...prev, stage: 'descending', minMetric, formFeedback: 'Descending — keep chest up.' };
   }
-  if (prev.stage === 'down' && kneeAngle > 162) {
-    if (minMetric <= 105) {
-      return { ...registerRep(prev, ts, 'Great squat depth!'), stage: 'up' };
+  if (prev.stage === 'descending') {
+    if (kneeAngle <= bottomThreshold) {
+      return { ...prev, stage: 'bottom', minMetric, formFeedback: 'Good depth — drive up!' };
     }
-    return {
-      ...prev,
-      stage: 'up',
-      incompleteRepCount: prev.incompleteRepCount + 1,
-      incompleteDetectedThisFrame: true,
-      minMetric: 180,
-      formFeedback: 'Incomplete rep — bend knees a bit deeper next time.',
-    };
+    if (kneeAngle > startThreshold) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        minMetric: 180,
+        formFeedback: 'Partial squat — bend knees deeper toward parallel.',
+      };
+    }
+    return { ...prev, minMetric };
   }
-  return { ...prev, minMetric, formFeedback: kneeAngle <= 105 ? 'Good depth — drive up!' : prev.formFeedback };
+  if (prev.stage === 'bottom' && kneeAngle > bottomThreshold + 12) {
+    return { ...prev, stage: 'ascending', minMetric, formFeedback: 'Stand tall to finish rep.' };
+  }
+  if (prev.stage === 'ascending' && kneeAngle >= startThreshold) {
+    return { ...registerRep(prev, ts, 'Squat rep complete!'), stage: 'ready' };
+  }
+  return { ...prev, minMetric };
 }
 
-function stepPushUps(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
+function stepPushUps(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
   const elbowAngle = averageAngle(
     frame,
     ['left_shoulder', 'left_elbow', 'left_wrist'],
-    ['right_shoulder', 'right_elbow', 'right_wrist']
+    ['right_shoulder', 'right_elbow', 'right_wrist'],
+    cal.minConfidence
   );
   if (elbowAngle === null) {
-    return { ...prev, formFeedback: 'Show shoulders, elbows, and wrists from the side.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Show shoulder, elbow, and wrist from the side.' };
   }
+  const bottomThreshold = 95 + cal.angleOffsetDeg;
+  const startThreshold = 156;
+  const descendThreshold = 132;
   const minMetric = Math.min(prev.minMetric, elbowAngle);
-  if (prev.stage === 'up' && elbowAngle < 130) {
-    return { ...prev, stage: 'down', minMetric, formFeedback: 'Keep core tight as you lower.' };
+
+  if (prev.stage === 'ready' && elbowAngle < descendThreshold) {
+    return { ...prev, stage: 'descending', minMetric, formFeedback: 'Lowering — keep core tight.' };
   }
-  if (prev.stage === 'down' && elbowAngle > 158) {
-    if (minMetric <= 95) {
-      return { ...registerRep(prev, ts, 'Solid push-up!'), stage: 'up' };
+  if (prev.stage === 'descending') {
+    if (elbowAngle <= bottomThreshold) {
+      return { ...prev, stage: 'bottom', minMetric, formFeedback: 'Bottom reached — press up!' };
     }
-    return {
-      ...prev,
-      stage: 'up',
-      incompleteRepCount: prev.incompleteRepCount + 1,
-      incompleteDetectedThisFrame: true,
-      minMetric: 180,
-      formFeedback: 'Incomplete rep — lower chest closer to the floor.',
-    };
+    if (elbowAngle > startThreshold) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        minMetric: 180,
+        formFeedback: 'Partial push-up — lower chest closer to the floor.',
+      };
+    }
+    return { ...prev, minMetric };
+  }
+  if (prev.stage === 'bottom' && elbowAngle > bottomThreshold + 12) {
+    return { ...prev, stage: 'ascending', minMetric, formFeedback: 'Press all the way up.' };
+  }
+  if (prev.stage === 'ascending' && elbowAngle >= startThreshold) {
+    return { ...registerRep(prev, ts, 'Push-up rep complete!'), stage: 'ready' };
   }
   return { ...prev, minMetric };
 }
 
-function stepLunges(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
-  const leftKnee = getLm(frame, 'left_hip') && getLm(frame, 'left_knee') && getLm(frame, 'left_ankle')
-    ? calculateAngle(getLm(frame, 'left_hip')!, getLm(frame, 'left_knee')!, getLm(frame, 'left_ankle')!)
-    : null;
-  const rightKnee = getLm(frame, 'right_hip') && getLm(frame, 'right_knee') && getLm(frame, 'right_ankle')
-    ? calculateAngle(getLm(frame, 'right_hip')!, getLm(frame, 'right_knee')!, getLm(frame, 'right_ankle')!)
-    : null;
+function stepLunges(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
+  const lH = getLm(frame, 'left_hip', cal.minConfidence);
+  const lK = getLm(frame, 'left_knee', cal.minConfidence);
+  const lA = getLm(frame, 'left_ankle', cal.minConfidence);
+  const rH = getLm(frame, 'right_hip', cal.minConfidence);
+  const rK = getLm(frame, 'right_knee', cal.minConfidence);
+  const rA = getLm(frame, 'right_ankle', cal.minConfidence);
+
+  const leftKnee = lH && lK && lA ? calculateAngle(lH, lK, lA) : null;
+  const rightKnee = rH && rK && rA ? calculateAngle(rH, rK, rA) : null;
   const activeKnee =
     leftKnee !== null && rightKnee !== null ? Math.min(leftKnee, rightKnee) : leftKnee ?? rightKnee;
   if (activeKnee === null) {
-    return { ...prev, formFeedback: 'Angle camera slightly to see both knees.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Angle camera slightly to see both knees.' };
   }
+  const bottomThreshold = 102 + cal.angleOffsetDeg;
+  const startThreshold = 158;
   const minMetric = Math.min(prev.minMetric, activeKnee);
-  if (prev.stage === 'up' && activeKnee < 130) {
-    return { ...prev, stage: 'down', minMetric, formFeedback: 'Hold torso upright as you lunge.' };
+
+  if (prev.stage === 'ready' && activeKnee < 130) {
+    return { ...prev, stage: 'descending', minMetric, formFeedback: 'Lower gently into lunge.' };
   }
-  if (prev.stage === 'down' && activeKnee > 160) {
-    if (minMetric <= 102) {
-      return { ...registerRep(prev, ts, 'Clean lunge! Switch legs.'), stage: 'up' };
+  if (prev.stage === 'descending') {
+    if (activeKnee <= bottomThreshold) {
+      return { ...prev, stage: 'bottom', minMetric, formFeedback: 'Good depth — drive back up!' };
     }
-    return {
-      ...prev,
-      stage: 'up',
-      incompleteRepCount: prev.incompleteRepCount + 1,
-      incompleteDetectedThisFrame: true,
-      minMetric: 180,
-      formFeedback: 'Drop front knee closer to 90°.',
-    };
+    if (activeKnee > startThreshold) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        minMetric: 180,
+        formFeedback: 'Partial lunge — drop knee closer to 90°.',
+      };
+    }
+    return { ...prev, minMetric };
+  }
+  if (prev.stage === 'bottom' && activeKnee > bottomThreshold + 12) {
+    return { ...prev, stage: 'ascending', minMetric };
+  }
+  if (prev.stage === 'ascending' && activeKnee >= startThreshold) {
+    return { ...registerRep(prev, ts, 'Lunge rep complete! Switch legs.'), stage: 'ready' };
   }
   return { ...prev, minMetric };
 }
 
-function stepJumpingJacks(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
-  const ls = getLm(frame, 'left_shoulder');
-  const rs = getLm(frame, 'right_shoulder');
-  const lw = getLm(frame, 'left_wrist');
-  const rw = getLm(frame, 'right_wrist');
-  const la = getLm(frame, 'left_ankle');
-  const ra = getLm(frame, 'right_ankle');
+function stepJumpingJacks(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
+  const ls = getLm(frame, 'left_shoulder', cal.minConfidence);
+  const rs = getLm(frame, 'right_shoulder', cal.minConfidence);
+  const lw = getLm(frame, 'left_wrist', cal.minConfidence);
+  const rw = getLm(frame, 'right_wrist', cal.minConfidence);
+  const la = getLm(frame, 'left_ankle', cal.minConfidence);
+  const ra = getLm(frame, 'right_ankle', cal.minConfidence);
   if (!ls || !rs || !lw || !rw || !la || !ra) {
-    return { ...prev, formFeedback: 'Stand back so hands and ankles fit in frame.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Step back so hands and ankles fit in frame.' };
   }
-  const handsOverhead = lw.y < ls.y && rw.y < rs.y;
+  const handsOverhead = lw.y < ls.y - 0.02 && rw.y < rs.y - 0.02;
   const shoulderWidth = Math.max(0.05, Math.abs(rs.x - ls.x));
   const feetWide = Math.abs(ra.x - la.x) > shoulderWidth * 1.25;
-  const handsDown = lw.y > ls.y + 0.08 && rw.y > rs.y + 0.08;
+  const handsDown = lw.y > ls.y + 0.07 && rw.y > rs.y + 0.07;
 
-  if (prev.stage === 'up' && handsOverhead && feetWide) {
-    return { ...prev, stage: 'down', formFeedback: 'Jump back to start.' };
+  if (prev.stage === 'ready' && handsOverhead && feetWide) {
+    return { ...prev, stage: 'bottom', formFeedback: 'Arms up — jump back to start!' };
   }
-  if (prev.stage === 'down' && handsDown && !feetWide) {
-    return { ...registerRep(prev, ts, 'Nice rhythm!'), stage: 'up' };
+  if (prev.stage === 'bottom' && handsDown && !feetWide) {
+    return { ...registerRep(prev, ts, 'Jumping jack complete!'), stage: 'ready' };
   }
   return prev;
 }
 
-function stepBicepCurls(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
+function stepBicepCurls(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
   const elbowAngle = averageAngle(
     frame,
     ['left_shoulder', 'left_elbow', 'left_wrist'],
-    ['right_shoulder', 'right_elbow', 'right_wrist']
+    ['right_shoulder', 'right_elbow', 'right_wrist'],
+    cal.minConfidence
   );
   if (elbowAngle === null) {
-    return { ...prev, formFeedback: 'Keep upper arms and wrists visible.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Keep shoulders, elbows, and wrists visible.' };
   }
+  const topCurlThreshold = 62 + cal.angleOffsetDeg;
+  const extendedThreshold = 150;
   const minMetric = Math.min(prev.minMetric, elbowAngle);
-  if (prev.stage === 'up' && elbowAngle < 110) {
-    return { ...prev, stage: 'down', minMetric, formFeedback: 'Squeeze biceps at the top.' };
+
+  if (prev.stage === 'ready' && elbowAngle < 120) {
+    return { ...prev, stage: 'descending', minMetric, formFeedback: 'Curling up — keep elbows pinned.' };
   }
-  if (prev.stage === 'down' && elbowAngle > 150) {
-    if (minMetric <= 62) {
-      return { ...registerRep(prev, ts, 'Full curl!'), stage: 'up' };
+  if (prev.stage === 'descending') {
+    if (elbowAngle <= topCurlThreshold) {
+      return { ...prev, stage: 'bottom', minMetric, formFeedback: 'Squeeze at the top — lower slowly.' };
     }
-    return {
-      ...prev,
-      stage: 'up',
-      incompleteRepCount: prev.incompleteRepCount + 1,
-      incompleteDetectedThisFrame: true,
-      minMetric: 180,
-      formFeedback: 'Curl wrists higher toward shoulders.',
-    };
+    if (elbowAngle >= extendedThreshold) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        minMetric: 180,
+        formFeedback: 'Partial curl — bring wrists higher toward shoulders.',
+      };
+    }
+    return { ...prev, minMetric };
+  }
+  if (prev.stage === 'bottom' && elbowAngle > topCurlThreshold + 18) {
+    return { ...prev, stage: 'ascending', minMetric, formFeedback: 'Extend fully to complete rep.' };
+  }
+  if (prev.stage === 'ascending' && elbowAngle >= extendedThreshold) {
+    return { ...registerRep(prev, ts, 'Bicep curl complete!'), stage: 'ready' };
   }
   return { ...prev, minMetric };
 }
 
-function stepShoulderPresses(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
-  const ls = getLm(frame, 'left_shoulder');
-  const rs = getLm(frame, 'right_shoulder');
-  const lw = getLm(frame, 'left_wrist');
-  const rw = getLm(frame, 'right_wrist');
+function stepShoulderPresses(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
+  const ls = getLm(frame, 'left_shoulder', cal.minConfidence);
+  const rs = getLm(frame, 'right_shoulder', cal.minConfidence);
+  const lw = getLm(frame, 'left_wrist', cal.minConfidence);
+  const rw = getLm(frame, 'right_wrist', cal.minConfidence);
   const elbowAngle = averageAngle(
     frame,
     ['left_shoulder', 'left_elbow', 'left_wrist'],
-    ['right_shoulder', 'right_elbow', 'right_wrist']
+    ['right_shoulder', 'right_elbow', 'right_wrist'],
+    cal.minConfidence
   );
   if (!ls || !rs || !lw || !rw || elbowAngle === null) {
-    return { ...prev, formFeedback: 'Keep shoulders, elbows, and wrists in view.' };
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Keep shoulders, elbows, and wrists in view.' };
   }
   const wristsOverhead = lw.y < ls.y - 0.08 && rw.y < rs.y - 0.08;
+  const lockoutThreshold = 158 - cal.angleOffsetDeg;
   const peakMetric = Math.max(prev.peakMetric, elbowAngle);
 
-  if (prev.stage === 'up' && wristsOverhead && elbowAngle > 145) {
-    return { ...prev, stage: 'down', peakMetric, formFeedback: 'Lower with control back to shoulders.' };
+  if (prev.stage === 'ready' && wristsOverhead && elbowAngle > 135) {
+    return { ...prev, stage: 'descending', peakMetric, formFeedback: 'Pressing overhead.' };
   }
-  if (prev.stage === 'down' && lw.y >= ls.y - 0.02 && rw.y >= rs.y - 0.02) {
-    if (peakMetric >= 158) {
-      return { ...registerRep(prev, ts, 'Strong overhead press!'), stage: 'up' };
+  if (prev.stage === 'descending') {
+    if (elbowAngle >= lockoutThreshold) {
+      return { ...prev, stage: 'bottom', peakMetric, formFeedback: 'Full lockout — lower back to shoulders.' };
     }
-    return {
-      ...prev,
-      stage: 'up',
-      incompleteRepCount: prev.incompleteRepCount + 1,
-      incompleteDetectedThisFrame: true,
-      peakMetric: 0,
-      formFeedback: 'Press arms straighter overhead.',
-    };
+    if (lw.y >= ls.y - 0.02 && rw.y >= rs.y - 0.02) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        peakMetric: 0,
+        formFeedback: 'Partial press — extend arms fully overhead.',
+      };
+    }
+    return { ...prev, peakMetric };
+  }
+  if (prev.stage === 'bottom' && lw.y >= ls.y - 0.02 && rw.y >= rs.y - 0.02) {
+    return { ...registerRep(prev, ts, 'Shoulder press complete!'), stage: 'ready' };
   }
   return { ...prev, peakMetric };
 }
 
-function stepPlanks(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): ExerciseTrackerState {
+function stepSitUps(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
+  const hipAngle = averageAngle(
+    frame,
+    ['left_shoulder', 'left_hip', 'left_knee'],
+    ['right_shoulder', 'right_hip', 'right_knee'],
+    cal.minConfidence
+  );
+  if (hipAngle === null) {
+    return { ...prev, trackingStatus: 'reposition_camera', formFeedback: 'Place camera to your side showing torso and knees.' };
+  }
+  const topThreshold = 75 + cal.angleOffsetDeg;
+  const flatThreshold = 128;
+  const minMetric = Math.min(prev.minMetric, hipAngle);
+
+  if (prev.stage === 'ready' && hipAngle < 108) {
+    return { ...prev, stage: 'descending', minMetric, formFeedback: 'Curling up — keep feet planted.' };
+  }
+  if (prev.stage === 'descending') {
+    if (hipAngle <= topThreshold) {
+      return { ...prev, stage: 'bottom', minMetric, formFeedback: 'Top reached — lower back with control.' };
+    }
+    if (hipAngle >= flatThreshold) {
+      return {
+        ...prev,
+        stage: 'ready',
+        incompleteRepCount: prev.incompleteRepCount + 1,
+        incompleteDetectedThisFrame: true,
+        minMetric: 180,
+        formFeedback: 'Partial sit-up — lift torso closer to your knees.',
+      };
+    }
+    return { ...prev, minMetric };
+  }
+  if (prev.stage === 'bottom' && hipAngle > topThreshold + 12) {
+    return { ...prev, stage: 'ascending', minMetric };
+  }
+  if (prev.stage === 'ascending' && hipAngle >= flatThreshold) {
+    return { ...registerRep(prev, ts, 'Sit-up rep complete!'), stage: 'ready' };
+  }
+  return { ...prev, minMetric };
+}
+
+function stepPlanks(
+  prev: ExerciseTrackerState,
+  frame: PoseFrame,
+  ts: number,
+  cal: CalibrationProfile
+): ExerciseTrackerState {
   const bodyAngle = averageAngle(
     frame,
     ['left_shoulder', 'left_hip', 'left_ankle'],
-    ['right_shoulder', 'right_hip', 'right_ankle']
+    ['right_shoulder', 'right_hip', 'right_ankle'],
+    cal.minConfidence
   );
   if (bodyAngle === null) {
-    return { ...prev, stage: 'rest', formFeedback: 'Position camera to your side for alignment.' };
+    return {
+      ...prev,
+      stage: 'rest',
+      trackingStatus: 'reposition_camera',
+      lastTimestampMs: ts,
+      formFeedback: 'Position camera to your side for alignment.',
+    };
   }
-  const aligned = bodyAngle >= 158 && bodyAngle <= 190;
+  const aligned = bodyAngle >= 156 - cal.angleOffsetDeg && bodyAngle <= 190;
   if (!aligned) {
     return {
       ...prev,
       stage: 'rest',
       lastTimestampMs: ts,
-      formFeedback: bodyAngle < 158 ? 'Straighten hips — avoid sagging or piking.' : 'Reset body line.',
+      formFeedback: bodyAngle < 156 ? 'Straighten hips — avoid sagging or piking.' : 'Reset body line.',
     };
   }
   const dtSec =
@@ -345,28 +611,47 @@ function stepPlanks(prev: ExerciseTrackerState, frame: PoseFrame, ts: number): E
 
 export function processPoseFrame(
   prev: ExerciseTrackerState,
-  frame: PoseFrame,
-  timestampMs: number
+  rawFrame: PoseFrame,
+  timestampMs: number,
+  calibration: CalibrationProfile = DEFAULT_CALIBRATION
 ): ExerciseTrackerState {
-  const cleared: ExerciseTrackerState = {
+  const smoothed = smoothPoseFrame(prev.smoothedFrame, rawFrame);
+  const tracking = evaluateTrackingStatus(smoothed, prev.exerciseId, calibration.minConfidence);
+
+  const base: ExerciseTrackerState = {
     ...prev,
+    smoothedFrame: smoothed,
+    trackingStatus: tracking.status,
+    avgConfidence: tracking.avgConfidence,
     repCompletedThisFrame: false,
     incompleteDetectedThisFrame: false,
   };
+
+  // Never increment reps when confidence is low or user is outside camera frame
+  if (tracking.status !== 'tracking') {
+    return {
+      ...base,
+      lastTimestampMs: prev.exerciseId === 'planks' ? timestampMs : prev.lastTimestampMs,
+      formFeedback: tracking.hint ?? prev.formFeedback,
+    };
+  }
+
   switch (prev.exerciseId) {
     case 'squats':
-      return stepSquats(cleared, frame, timestampMs);
+      return stepSquats(base, smoothed, timestampMs, calibration);
     case 'push_ups':
-      return stepPushUps(cleared, frame, timestampMs);
+      return stepPushUps(base, smoothed, timestampMs, calibration);
     case 'lunges':
-      return stepLunges(cleared, frame, timestampMs);
+      return stepLunges(base, smoothed, timestampMs, calibration);
     case 'jumping_jacks':
-      return stepJumpingJacks(cleared, frame, timestampMs);
+      return stepJumpingJacks(base, smoothed, timestampMs, calibration);
     case 'bicep_curls':
-      return stepBicepCurls(cleared, frame, timestampMs);
+      return stepBicepCurls(base, smoothed, timestampMs, calibration);
     case 'shoulder_presses':
-      return stepShoulderPresses(cleared, frame, timestampMs);
+      return stepShoulderPresses(base, smoothed, timestampMs, calibration);
+    case 'sit_ups':
+      return stepSitUps(base, smoothed, timestampMs, calibration);
     case 'planks':
-      return stepPlanks(cleared, frame, timestampMs);
+      return stepPlanks(base, smoothed, timestampMs, calibration);
   }
 }
